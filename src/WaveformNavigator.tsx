@@ -409,6 +409,31 @@ export interface WaveformNavigatorProps {
 	initialDuration?: number;
 }
 
+interface HoveredMarker {
+	index: number;
+	id?: string;
+}
+
+/**
+ * Where the hovered marker is in the list now. The list can change under a still
+ * pointer, so a marker with an `id` is followed by it rather than by its place.
+ */
+function findHoveredMarker(
+	hovered: HoveredMarker | null,
+	markers: Marker[]
+): number | null {
+	if (!hovered) {
+		return null;
+	}
+	const { index, id } = hovered;
+	if (markers[index] && markers[index].id === id) {
+		return index;
+	}
+	const moved =
+		id === undefined ? -1 : markers.findIndex((marker) => marker.id === id);
+	return moved >= 0 ? moved : null;
+}
+
 const WaveformNavigator = React.forwardRef<
 	WaveformNavigatorHandle,
 	WaveformNavigatorProps
@@ -462,10 +487,9 @@ const WaveformNavigator = React.forwardRef<
 	} = props;
 	const [hoverX, setHoverX] = useState<number | null>(null);
 	const [hoverTime, setHoverTime] = useState<number | null>(null);
-	const [hoveredMarkerIndex, setHoveredMarkerIndex] = useState<number | null>(
-		null
-	);
-	const hoveredMarkerIndexRef = useRef<number | null>(null);
+	const [hovered, setHovered] = useState<HoveredMarker | null>(null);
+	const hoveredRef = useRef<HoveredMarker | null>(null);
+	const hoveredMarkerIndex = findHoveredMarker(hovered, markers);
 	const pendingTouchMarkerRef = useRef<{
 		marker: Marker;
 		index: number;
@@ -699,11 +723,15 @@ const WaveformNavigator = React.forwardRef<
 	}
 
 	function updateHoveredMarker(index: number | null) {
-		if (hoveredMarkerIndexRef.current === index) {
+		const before = hoveredRef.current;
+		if (index === null && before === null) {
 			return;
 		}
-		hoveredMarkerIndexRef.current = index;
-		setHoveredMarkerIndex(index);
+		if (index !== null && findHoveredMarker(before, markers) === index) {
+			return;
+		}
+		hoveredRef.current = index !== null ? { index, id: markers[index].id } : null;
+		setHovered(hoveredRef.current);
 		onMarkerHover?.(index !== null ? markers[index] : null, index);
 	}
 
@@ -927,7 +955,6 @@ const WaveformNavigator = React.forwardRef<
 		onTouchCancel: onCanvasTouchEnd,
 	};
 
-	// The markers can change while one of them is hovered
 	const hoveredMarker =
 		hoveredMarkerIndex !== null && duration > 0
 			? markers[hoveredMarkerIndex]

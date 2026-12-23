@@ -125,6 +125,47 @@ describe('WaveformNavigator renderMarkerTooltip', () => {
 		update({ markers: MARKERS.slice(0, 1) });
 		expect(tooltip()).toBeNull();
 	});
+
+	it('stays on the hovered marker when others are added or removed around it', () => {
+		const renderWaveform = vi.fn();
+		const onMarkerHover = vi.fn();
+		const { moveTo, update, tooltip } = setup({ renderWaveform, onMarkerHover });
+		const hovered = () => renderWaveform.mock.lastCall![0].hoveredMarkerIndex;
+		moveTo(400);
+		expect(hovered()).toBe(1);
+
+		update({ markers: [{ time: 5, id: 'new', hitTest: near }, ...MARKERS] });
+		expect(tooltip()).toHaveTextContent('Note b');
+		expect(hovered()).toBe(2);
+
+		update({ markers: MARKERS.slice(1) });
+		expect(tooltip()).toHaveTextContent('Note b');
+		expect(hovered()).toBe(0);
+
+		moveTo(401);
+		expect(onMarkerHover).toHaveBeenCalledOnce();
+	});
+
+	it('does not move on to the marker that takes the place of a removed one', () => {
+		const onMarkerHover = vi.fn();
+		const { moveTo, update, tooltip } = setup({ onMarkerHover });
+		moveTo(100);
+		update({ markers: MARKERS.slice(1) });
+		expect(tooltip()).toBeNull();
+
+		moveTo(400);
+		expect(onMarkerHover).toHaveBeenLastCalledWith(MARKERS[1], 0);
+		expect(tooltip()).toHaveTextContent('Note b');
+	});
+
+	it('reports the hover ending after the hovered marker was removed', () => {
+		const onMarkerHover = vi.fn();
+		const { moveTo, leave, update } = setup({ onMarkerHover });
+		moveTo(100);
+		update({ markers: MARKERS.slice(1) });
+		leave();
+		expect(onMarkerHover).toHaveBeenLastCalledWith(null, null);
+	});
 });
 
 describe('WaveformNavigator hover styles', () => {

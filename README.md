@@ -279,7 +279,7 @@ import type {
 
 interface Marker {
   time: number; // Time position in seconds where the marker should be displayed
-  id?: string; // Optional stable identity echoed back in onMarkerClick/onMarkerHover
+  id?: string; // Optional stable identity echoed back in onMarkerClick/onMarkerHover. Keeps a hover on the right marker when the list changes
   markup?: (props: MarkerRenderProps) => void; // Optional custom rendering function
   hitTest?: (args: MarkerHitTestArgs) => boolean; // Optional custom hit region
 }
