@@ -56,6 +56,7 @@ src/
 ├── index.ts                  # public entry — everything consumers can import
 ├── WaveformNavigator.tsx     # the component: props, refs, pointer/touch handling, marker hit-testing
 ├── components/
+│   ├── MarkerTooltip.tsx     # places renderMarkerTooltip's content (all in CSS, see styles.css)
 │   └── WaveformControls.tsx  # play/rewind/forward, time display, volume (incl. mobile popup)
 ├── hooks/
 │   ├── useAudioPlayer.ts     # <audio> element lifecycle, play state, recovery, volume
@@ -114,6 +115,19 @@ the five hooks together. Hooks do not talk to each other directly.
   because browsers evict media data in background tabs. Don't simplify it
   without reading `WaveformNavigator.visibility.test.tsx` (1000+ lines of
   regression coverage for exactly these cases).
+- **The playhead is drawn from `getPlaybackTime()`, not from `currentTime`.**
+  `timeupdate` fires about four times a second, so the RAF loop reads the
+  element's live position instead. `getPlaybackTime` repeats the
+  background-tab rules of the `timeupdate` handler; change them together.
+- **`renderWaveform` replaces all built-in drawing**, and gets a canvas element
+  of its own kind: the built-in drawing needs `willReadFrequently` for its
+  `ImageData` cache, which turns GPU drawing off. The canvas is keyed on it,
+  because an element keeps the first context it is asked for.
+- **Bleed never takes the pointer.** With `bleed` the canvas is larger than the
+  waveform, so `.waveform-hit-area` (the size of the waveform) has the pointer
+  handlers instead. Measure with `getWaveformRect()`, never the canvas itself.
+- **Hover colors have no defaults in the component.** They are in `styles.css`,
+  so that a consumer's CSS variable can replace them.
 - **Controlled mode** uses a 0.01s threshold when syncing
   `controlledCurrentTime` to avoid feedback loops.
 - **HiDPI.** Always size the canvas through `syncCanvasSize` and honour
@@ -180,7 +194,8 @@ are a courtesy summary. When guidance and README disagree, this file wins.
   `?tab=<id>` via the `WaveformPage` helper in `e2e/helpers.ts`. The specs are
   `waveform.spec.ts` (loading, DPR, play/pause, click-to-seek, axe-core a11y),
   `visual.spec.ts`, `mobile.spec.ts`, `worker.spec.ts`, `customButtons.spec.ts`,
-  and `generate-screenshots.spec.ts` (regenerates `screenshots/` for the README).
+  `customDrawing.spec.ts` (custom drawing, bleed, marker tooltips, playhead
+  smoothness), and `generate-screenshots.spec.ts` (regenerates `screenshots/` for the README).
   There is no fixtures directory — tests play the demo's own
   `demo/public/media/Demo.mp3`, served by the demo dev server.
 - **Visual regression** — snapshots in `e2e/__snapshots__/` are committed.
@@ -195,6 +210,9 @@ are a courtesy summary. When guidance and README disagree, this file wins.
   - _CI_ — `ci.yml` installs them itself with
     `npx playwright install --with-deps chromium` before the integration and
     visual jobs. That step is meant to be there; leave it alone.
+    Those two jobs are pinned to `ubuntu-24.04`, because each Playwright release
+    only has browsers for the images it knows. Move the pin when you upgrade
+    `@playwright/test`, and check the visual baselines.
   - _A fresh local checkout_ — run `npx playwright install chromium` once.
 
 ## Code style

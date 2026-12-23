@@ -11,7 +11,8 @@ export type DemoTab =
 	| 'controlled'
 	| 'responsive'
 	| 'advanced'
-	| 'custombuttons';
+	| 'custombuttons'
+	| 'customdrawing';
 
 export class WaveformPage {
 	constructor(private page: Page) {}

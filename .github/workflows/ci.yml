@@ -72,7 +72,8 @@ jobs:
 
   integration-tests:
     name: Integration Tests
-    runs-on: ubuntu-latest
+    # Pinned: the Playwright version in package.json has no browsers for newer images
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -117,7 +118,8 @@ jobs:
 
   visual-tests:
     name: Visual Regression Tests
-    runs-on: ubuntu-latest
+    # Pinned: the Playwright version in package.json has no browsers for newer images
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code

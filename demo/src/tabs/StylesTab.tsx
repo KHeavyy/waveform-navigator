@@ -174,6 +174,36 @@ export default function StylesTab() {
 				</div>
 			</div>
 
+			<div
+				className="demo-section"
+				style={{ backgroundColor: '#f9fafb', marginTop: 16 }}
+			>
+				<h3 style={{ marginTop: 0 }}>Hover line and time label</h3>
+				<div
+					style={{
+						display: 'grid',
+						gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+						gap: 12,
+					}}
+				>
+					<ColorField
+						label="Hover line"
+						value={styles.hoverLineColor ?? '#7a7a7a'}
+						onChange={set('hoverLineColor')}
+					/>
+					<ColorField
+						label="Label background"
+						value={styles.hoverLabelBackgroundColor ?? '#111827'}
+						onChange={set('hoverLabelBackgroundColor')}
+					/>
+					<ColorField
+						label="Label text"
+						value={styles.hoverLabelColor ?? '#ffffff'}
+						onChange={set('hoverLabelColor')}
+					/>
+				</div>
+			</div>
+
 			<p style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
 				💡 The volume icon changes dynamically based on volume level. Click the icon
 				to toggle mute/unmute.

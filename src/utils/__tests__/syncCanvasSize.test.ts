@@ -41,6 +41,17 @@ describe('syncCanvasSize', () => {
 		expect(ctx.setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
 	});
 
+	it('adds the bleed on every side and keeps 0,0 at the corner inside it', () => {
+		window.devicePixelRatio = 2;
+		syncCanvasSize(canvas, 800, 400, 10);
+
+		expect(canvas.style.width).toBe('820px');
+		expect(canvas.style.height).toBe('420px');
+		expect(canvas.width).toBe(1640);
+		expect(canvas.height).toBe(840);
+		expect(ctx.setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 20, 20);
+	});
+
 	it('ensures at least 1px backing store size', () => {
 		window.devicePixelRatio = 1;
 		syncCanvasSize(canvas, 0, 0);

@@ -117,6 +117,12 @@ interface UseAudioPlayerReturn {
 	seekTo: (time: number) => void;
 	isControlled: boolean;
 	displayTime: number;
+	/**
+	 * The playback position right now, for drawing. `displayTime` only moves on
+	 * `timeupdate` (about four times a second), so a playhead drawn from it
+	 * ticks along instead of gliding.
+	 */
+	getPlaybackTime: () => number;
 }
 
 export function useAudioPlayer({
@@ -656,6 +662,32 @@ export function useAudioPlayer({
 			? controlledCurrentTime
 			: currentTime;
 
+	const displayTimeRef = useRef(displayTime);
+	useEffect(() => {
+		displayTimeRef.current = displayTime;
+	}, [displayTime]);
+
+	function getPlaybackTime(): number {
+		const el = audioRef.current;
+		// When controlled, the parent decides where the playhead is. With no media
+		// loaded (readyState 0) the element's position can't be trusted: it reads 0
+		// after an eviction and while a recovery reload is running.
+		if (!el || isControlledRef.current || el.readyState === 0) {
+			return displayTimeRef.current;
+		}
+		const time = el.currentTime;
+		// Same rule as the timeupdate handler: while a resume is pending, jumping
+		// back is eviction noise, not a real position.
+		if (
+			wasPlayingBeforeHiddenRef.current &&
+			time < lastKnownTimeRef.current - POSITION_RESET_TOLERANCE
+		) {
+			return lastKnownTimeRef.current;
+		}
+
+		return time;
+	}
+
 	function setVolume(value: number) {
 		const clamped = Math.max(0, Math.min(1, value));
 		setVolumeState(clamped);
@@ -806,5 +838,6 @@ export function useAudioPlayer({
 		seekTo,
 		isControlled,
 		displayTime,
+		getPlaybackTime,
 	};
 }

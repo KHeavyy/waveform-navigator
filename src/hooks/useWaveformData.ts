@@ -78,6 +78,8 @@ interface UseWaveformDataProps {
 
 interface UseWaveformDataReturn {
 	peaks: Float32Array | null;
+	/** Reads the canonical peaks that `peaks` is resampled from, if there are any. */
+	getCanonicalPeaks: () => Float32Array | null;
 }
 
 function toFloat32(peaks: Float32Array | number[]): Float32Array {
@@ -687,5 +689,6 @@ export function useWaveformData({
 
 	return {
 		peaks,
+		getCanonicalPeaks: () => canonicalPeaksRef.current,
 	};
 }

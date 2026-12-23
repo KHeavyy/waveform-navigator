@@ -5,6 +5,7 @@ import { useWaveformData } from './hooks/useWaveformData';
 import { useWaveformCanvas } from './hooks/useWaveformCanvas';
 import { useResponsiveWidth } from './hooks/useResponsiveWidth';
 import { useKeyboardControls } from './hooks/useKeyboardControls';
+import { MarkerTooltip } from './components/MarkerTooltip';
 import { WaveformControls } from './components/WaveformControls';
 import { formatTime } from './utils';
 import { hitTestDefaultMarkerLabel } from './utils/defaultMarkerLabel';
@@ -88,6 +89,60 @@ export interface Marker {
 }
 
 /**
+ * Everything a custom `renderWaveform` needs to draw one frame.
+ */
+export interface RenderWaveformProps {
+	/**
+	 * Canvas 2D rendering context, already cleared. It is scaled for HiDPI, so
+	 * draw in CSS pixels, with 0,0 at the top left of the waveform.
+	 */
+	ctx: CanvasRenderingContext2D;
+	/** Width of the waveform in pixels, without the bleed. */
+	width: number;
+	/** Height of the waveform in pixels, without the bleed. */
+	height: number;
+	/**
+	 * Room to draw in beyond each edge: x runs from `-bleed` to `width + bleed`,
+	 * and y from `-bleed` to `height + bleed`.
+	 */
+	bleed: number;
+	/** Device pixels per CSS pixel. Size any offscreen canvas by it to stay sharp. */
+	pixelRatio: number;
+	/**
+	 * Peaks from 0 to 1, one for each bar that fits the width at the current
+	 * `barWidth` and `gap`. The array is replaced, never changed in place, so it
+	 * is safe to key a cache on.
+	 */
+	peaks: Float32Array;
+	/**
+	 * The peaks at full resolution, as passed to `onPeaksComputed` or in through
+	 * `precomputedPeaks`. Use these to draw at a level of detail of your own, such
+	 * as an outline, or bars that average the peaks they cover.
+	 */
+	canonicalPeaks: Float32Array;
+	/** The `barWidth` prop. */
+	barWidth: number;
+	/** The `gap` prop. */
+	gap: number;
+	/** Playback position in seconds. During playback it is fresh on every frame. */
+	currentTime: number;
+	/** Duration in seconds, or 0 while it is not known yet. */
+	duration: number;
+	/** Whether audio is playing. */
+	isPlaying: boolean;
+	/** The `markers` prop. Place each one at `(marker.time / duration) * width`. */
+	markers: Marker[];
+	/** Index of the marker being hovered, or null (interactive mode only). */
+	hoveredMarkerIndex: number | null;
+	/**
+	 * Draws the markers the way the component does without `renderWaveform`:
+	 * their own `markup`, or the M1/M2 labels. Call it to keep them, at the point
+	 * in your drawing where they belong.
+	 */
+	drawMarkers: () => void;
+}
+
+/**
  * Style configuration for WaveformNavigator appearance.
  * All color and visual properties can be customized via this object.
  */
@@ -100,6 +155,23 @@ export interface WaveformNavigatorStyles {
 	// Marker visual styles
 	markerColor?: string;
 	markerLabelColor?: string;
+	// Hover line and time label styles
+	/**
+	 * The line that follows the pointer. Takes any CSS background, so a gradient
+	 * works too.
+	 * @default 'rgba(0, 0, 0, 0.45)'
+	 */
+	hoverLineColor?: string;
+	/**
+	 * Text color of the time label above the hover line.
+	 * @default '#fff'
+	 */
+	hoverLabelColor?: string;
+	/**
+	 * Background of the time label above the hover line. Takes any CSS background.
+	 * @default 'rgba(17, 24, 39, 0.95)'
+	 */
+	hoverLabelBackgroundColor?: string;
 	// Control button styles
 	playButtonColor?: string;
 	playIconColor?: string;
@@ -145,7 +217,7 @@ export interface WaveformNavigatorProps {
 	 * Fires when a marker's hit region is clicked/tapped.
 	 * When it fires, the default seek-to-click-position is suppressed — the host decides
 	 * what to do (it can still call the seek handle itself).
-	 * Supplying this (or `onMarkerHover`) enables marker hit-testing.
+	 * Supplying this, `onMarkerHover` or `renderMarkerTooltip` enables marker hit-testing.
 	 */
 	onMarkerClick?: (
 		marker: Marker,
@@ -161,9 +233,43 @@ export interface WaveformNavigatorProps {
 	markerHitRadius?: number;
 	/**
 	 * Fires with the hovered marker, or (null, null) when leaving all markers.
-	 * Supplying this (or `onMarkerClick`) enables marker hit-testing.
+	 * Supplying this, `onMarkerClick` or `renderMarkerTooltip` enables marker hit-testing.
 	 */
 	onMarkerHover?: (marker: Marker | null, index: number | null) => void;
+	/**
+	 * Renders a tooltip for the marker being hovered. It is placed above the
+	 * waveform, centred on the marker, and kept within the waveform's ends.
+	 * While it shows, the hover line and time label are hidden. Return `null` for
+	 * a marker that has no tooltip.
+	 *
+	 * The tooltip is a label and does not take the pointer, so it is no place for
+	 * buttons or links.
+	 *
+	 * Supplying this enables marker hit-testing, like `onMarkerHover`.
+	 *
+	 * Example: `renderMarkerTooltip={(marker) => <Card comment={byId[marker.id]} />}`
+	 */
+	renderMarkerTooltip?: (marker: Marker, index: number) => React.ReactNode;
+	/**
+	 * Draws the waveform in place of the built-in bars, playhead and markers.
+	 * The component keeps everything else: audio, seeking, marker hit-testing,
+	 * keyboard, resizing and HiDPI.
+	 *
+	 * Called for every frame during playback, and otherwise when something it is
+	 * given changes. Return `true` to be called again on the next frame anyway,
+	 * for example until an animation has played out after a pause.
+	 *
+	 * Keep the function's identity stable (`useCallback`): a new function while
+	 * paused is taken as a change, and redraws. Not called before there are peaks.
+	 */
+	renderWaveform?: (props: RenderWaveformProps) => boolean | void;
+	/**
+	 * Extra room to draw in around the waveform, in pixels on every side, so a
+	 * glow or an oversized marker is not cut off at the edges. It takes up no
+	 * space in the layout and does not react to the pointer.
+	 * @default 0
+	 */
+	bleed?: number;
 	/**
 	 * Pre-computed peaks for instant waveform rendering without waiting for audio to load.
 	 * Accepts a `Float32Array` or plain `number[]` (e.g. from JSON-deserialized storage).
@@ -319,6 +425,9 @@ const WaveformNavigator = React.forwardRef<
 		onMarkerClick,
 		markerHitRadius = 2,
 		onMarkerHover,
+		renderMarkerTooltip,
+		renderWaveform,
+		bleed = 0,
 		precomputedPeaks,
 		precomputedLoudness,
 		peakComputationWidth = 1400,
@@ -363,7 +472,9 @@ const WaveformNavigator = React.forwardRef<
 		startX: number;
 		startY: number;
 	} | null>(null);
-	const interactiveMarkers = Boolean(onMarkerClick || onMarkerHover);
+	const interactiveMarkers = Boolean(
+		onMarkerClick || onMarkerHover || renderMarkerTooltip
+	);
 	const clickableMarkers = Boolean(onMarkerClick);
 	const [errorState, setErrorState] = useState<{
 		message: string;
@@ -395,6 +506,11 @@ const WaveformNavigator = React.forwardRef<
 		playheadColor = '#ff4d4f',
 		markerColor = '#10b981',
 		markerLabelColor = '#ffffff',
+		// No defaults for these: they live in styles.css, where a CSS variable set
+		// further up the page can replace them.
+		hoverLineColor,
+		hoverLabelColor,
+		hoverLabelBackgroundColor,
 		playButtonColor = '#111827',
 		playIconColor = '#fff',
 		rewindButtonColor = '#fff',
@@ -451,6 +567,7 @@ const WaveformNavigator = React.forwardRef<
 		seek,
 		seekTo,
 		displayTime,
+		getPlaybackTime,
 	} = useAudioPlayer({
 		audio,
 		audioBlobUrl: audioBlobUrl ?? undefined,
@@ -477,7 +594,7 @@ const WaveformNavigator = React.forwardRef<
 	});
 
 	// Use waveform data hook
-	const { peaks } = useWaveformData({
+	const { peaks, getCanonicalPeaks } = useWaveformData({
 		audio,
 		width: effectiveWidth,
 		barWidth,
@@ -503,6 +620,7 @@ const WaveformNavigator = React.forwardRef<
 	const { canvasRef } = useWaveformCanvas({
 		width: effectiveWidth,
 		height,
+		bleed,
 		barWidth,
 		gap,
 		barColor,
@@ -514,10 +632,24 @@ const WaveformNavigator = React.forwardRef<
 		markers,
 		hoveredMarkerIndex,
 		peaks,
+		getCanonicalPeaks,
 		currentTime: displayTime,
+		getPlaybackTime,
 		duration,
 		isPlaying,
+		renderWaveform,
 	});
+
+	// With a bleed the canvas is larger than the waveform, so the pointer is
+	// handled by an element the size of the waveform on top of it. Otherwise the
+	// glow around the edges would take clicks meant for whatever is next to it.
+	const hasBleed = bleed > 0;
+	const hitAreaRef = useRef<HTMLDivElement | null>(null);
+
+	/** The waveform's box on screen: what pointer positions are relative to. */
+	function getWaveformRect() {
+		return (hitAreaRef.current ?? canvasRef.current)?.getBoundingClientRect();
+	}
 
 	// Half-width in px within which a touch move is still considered "in place"
 	// before falling back to scrub-seek behavior.
@@ -575,8 +707,8 @@ const WaveformNavigator = React.forwardRef<
 		onMarkerHover?.(index !== null ? markers[index] : null, index);
 	}
 
-	function onCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
-		const rect = canvasRef.current?.getBoundingClientRect();
+	function onCanvasClick(e: React.MouseEvent<HTMLElement>) {
+		const rect = getWaveformRect();
 		if (!rect || rect.width <= 0) {
 			return;
 		}
@@ -599,8 +731,8 @@ const WaveformNavigator = React.forwardRef<
 		}
 	}
 
-	function onCanvasMove(e: React.MouseEvent<HTMLCanvasElement>) {
-		const rect = canvasRef.current?.getBoundingClientRect();
+	function onCanvasMove(e: React.MouseEvent<HTMLElement>) {
+		const rect = getWaveformRect();
 		if (!rect) {
 			return;
 		}
@@ -624,13 +756,13 @@ const WaveformNavigator = React.forwardRef<
 		}
 	}
 
-	function onCanvasTouchStart(e: React.TouchEvent<HTMLCanvasElement>) {
+	function onCanvasTouchStart(e: React.TouchEvent<HTMLElement>) {
 		const touch = e.touches[0];
 		if (!touch) {
 			return;
 		}
 
-		const rect = canvasRef.current?.getBoundingClientRect();
+		const rect = getWaveformRect();
 		if (!rect || rect.width <= 0) {
 			return;
 		}
@@ -666,13 +798,13 @@ const WaveformNavigator = React.forwardRef<
 		}
 	}
 
-	function onCanvasTouchMove(e: React.TouchEvent<HTMLCanvasElement>) {
+	function onCanvasTouchMove(e: React.TouchEvent<HTMLElement>) {
 		const touch = e.touches[0];
 		if (!touch) {
 			return;
 		}
 
-		const rect = canvasRef.current?.getBoundingClientRect();
+		const rect = getWaveformRect();
 		if (!rect || rect.width <= 0) {
 			return;
 		}
@@ -700,7 +832,7 @@ const WaveformNavigator = React.forwardRef<
 		}
 	}
 
-	function onCanvasTouchEnd(e: React.TouchEvent<HTMLCanvasElement>) {
+	function onCanvasTouchEnd(e: React.TouchEvent<HTMLElement>) {
 		const pending = pendingTouchMarkerRef.current;
 		pendingTouchMarkerRef.current = null;
 		if (pending && e.type === 'touchend') {
@@ -785,6 +917,30 @@ const WaveformNavigator = React.forwardRef<
 		[seekTo, audioRef]
 	);
 
+	const pointerHandlers = {
+		onClick: onCanvasClick,
+		onMouseMove: onCanvasMove,
+		onMouseLeave: onCanvasLeave,
+		onTouchStart: onCanvasTouchStart,
+		onTouchMove: onCanvasTouchMove,
+		onTouchEnd: onCanvasTouchEnd,
+		onTouchCancel: onCanvasTouchEnd,
+	};
+
+	// The markers can change while one of them is hovered
+	const hoveredMarker =
+		hoveredMarkerIndex !== null && duration > 0
+			? markers[hoveredMarkerIndex]
+			: undefined;
+	const markerTooltip =
+		renderMarkerTooltip && hoveredMarker && hoveredMarkerIndex !== null
+			? renderMarkerTooltip(hoveredMarker, hoveredMarkerIndex)
+			: null;
+	const showMarkerTooltip =
+		markerTooltip !== null &&
+		markerTooltip !== undefined &&
+		markerTooltip !== false;
+
 	return (
 		<div ref={containerRef} className={`waveform-navigator ${className}`}>
 			<div
@@ -798,19 +954,34 @@ const WaveformNavigator = React.forwardRef<
 				tabIndex={0}
 				onKeyDown={onKeyDown}
 				onMouseLeave={onCanvasLeave}
+				style={
+					{
+						'--waveform-hover-line-color': hoverLineColor,
+						'--waveform-hover-label-color': hoverLabelColor,
+						'--waveform-hover-label-background': hoverLabelBackgroundColor,
+					} as React.CSSProperties
+				}
 			>
 				<canvas
+					// The two ways of drawing need different canvas contexts, and an element
+					// keeps the first one it is asked for.
+					key={renderWaveform ? 'custom' : 'built-in'}
 					ref={canvasRef}
-					onClick={onCanvasClick}
-					onMouseMove={onCanvasMove}
-					onMouseLeave={onCanvasLeave}
-					onTouchStart={onCanvasTouchStart}
-					onTouchMove={onCanvasTouchMove}
-					onTouchEnd={onCanvasTouchEnd}
-					onTouchCancel={onCanvasTouchEnd}
-					className="waveform-canvas"
+					className={
+						hasBleed ? 'waveform-canvas waveform-canvas--bleed' : 'waveform-canvas'
+					}
+					style={hasBleed ? { top: -bleed, left: -bleed } : undefined}
 					tabIndex={-1}
+					{...(hasBleed ? undefined : pointerHandlers)}
 				/>
+				{hasBleed && (
+					<div
+						ref={hitAreaRef}
+						className="waveform-hit-area"
+						style={{ width: effectiveWidth, height }}
+						{...pointerHandlers}
+					/>
+				)}
 
 				{errorState && (
 					<div className="waveform-error" role="alert" aria-live="assertive">
@@ -821,7 +992,17 @@ const WaveformNavigator = React.forwardRef<
 					</div>
 				)}
 
-				{hoverX !== null && !errorState && (
+				{hoveredMarker && showMarkerTooltip && !errorState && (
+					<MarkerTooltip
+						key={hoveredMarker.id ?? hoveredMarkerIndex}
+						x={(hoveredMarker.time / duration) * effectiveWidth}
+						waveformWidth={effectiveWidth}
+					>
+						{markerTooltip}
+					</MarkerTooltip>
+				)}
+
+				{hoverX !== null && !errorState && !showMarkerTooltip && (
 					<>
 						<div className="hover-line" style={{ left: `${hoverX}px` }} />
 						<div className="hover-tooltip" style={{ left: `${hoverX}px` }}>
