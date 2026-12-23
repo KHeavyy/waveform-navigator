@@ -8,6 +8,7 @@ export type {
 	MarkerHitTestArgs,
 	MarkerRenderProps,
 	RenderButtonsProps,
+	RenderWaveformProps,
 	LoudnessResult,
 } from './WaveformNavigator';
 export type {

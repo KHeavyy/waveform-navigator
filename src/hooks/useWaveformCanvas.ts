@@ -6,11 +6,13 @@ import {
 	DEFAULT_MARKER_LABEL_PAD_X,
 	DEFAULT_MARKER_LABEL_Y,
 } from '../utils/defaultMarkerLabel';
-import type { Marker } from '../WaveformNavigator';
+import type { Marker, RenderWaveformProps } from '../WaveformNavigator';
 
 interface UseWaveformCanvasProps {
 	width: number;
 	height: number;
+	/** Room to draw in around the waveform, on every side, in logical pixels. */
+	bleed?: number;
 	barWidth: number;
 	gap: number;
 	barColor: string;
@@ -23,6 +25,8 @@ interface UseWaveformCanvasProps {
 	/** Index of the marker currently hovered by the pointer, or null when none. */
 	hoveredMarkerIndex?: number | null;
 	peaks: Float32Array | null;
+	/** Reads the full-resolution peaks, for `renderWaveform`. */
+	getCanonicalPeaks?: () => Float32Array | null;
 	currentTime: number;
 	/**
 	 * Reads the live playback position, once per animation frame while playing.
@@ -32,6 +36,8 @@ interface UseWaveformCanvasProps {
 	getPlaybackTime?: () => number;
 	duration: number;
 	isPlaying: boolean;
+	/** Draws the waveform in place of the built-in bars, playhead and markers. */
+	renderWaveform?: (props: RenderWaveformProps) => boolean | void;
 }
 
 interface UseWaveformCanvasReturn {
@@ -44,6 +50,7 @@ const MIN_BAR_HEIGHT = 2;
 export function useWaveformCanvas({
 	width,
 	height,
+	bleed = 0,
 	barWidth,
 	gap,
 	barColor,
@@ -55,10 +62,12 @@ export function useWaveformCanvas({
 	markers = [],
 	hoveredMarkerIndex = null,
 	peaks,
+	getCanonicalPeaks,
 	currentTime,
 	getPlaybackTime,
 	duration,
 	isPlaying,
+	renderWaveform,
 }: UseWaveformCanvasProps): UseWaveformCanvasReturn {
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const rafRef = useRef<number | null>(null);
@@ -71,8 +80,10 @@ export function useWaveformCanvas({
 	// This avoids redrawing all bars on every progress update
 	const baseWaveformCache = useRef<ImageData | null>(null);
 
-	// Cache the canvas context with willReadFrequently hint for optimal getImageData performance
 	const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+	// The canvas element ctxRef belongs to
+	const ctxCanvasRef = useRef<HTMLCanvasElement | null>(null);
+	const isCustom = Boolean(renderWaveform);
 
 	// Use refs for frequently changing values to avoid recreating RAF loop
 	const currentTimeRef = useRef(currentTime);
@@ -80,6 +91,11 @@ export function useWaveformCanvas({
 	const peaksRef = useRef(peaks);
 	const hoveredMarkerIndexRef = useRef(hoveredMarkerIndex);
 	const getPlaybackTimeRef = useRef(getPlaybackTime);
+	// The latest draw function, so a running loop never draws with stale props
+	const drawRef = useRef(draw);
+	useEffect(() => {
+		drawRef.current = draw;
+	});
 
 	// Keep refs updated
 	useEffect(() => {
@@ -97,28 +113,115 @@ export function useWaveformCanvas({
 			return;
 		}
 
-		// Initialize canvas context with willReadFrequently hint for optimal ImageData operations
-		if (!ctxRef.current) {
-			const context = canvas.getContext('2d', { willReadFrequently: true });
+		if (ctxCanvasRef.current !== canvas) {
+			// The built-in drawing reads its cached bars back with getImageData, which
+			// willReadFrequently makes fast by keeping the canvas off the GPU. Custom
+			// drawing is the other way round: gradients, shadows and layered images
+			// need the GPU, and nothing reads them back.
+			const context = canvas.getContext(
+				'2d',
+				isCustom ? undefined : { willReadFrequently: true }
+			);
 			if (!context) {
 				console.warn('Failed to get 2D context for waveform canvas');
 				return;
 			}
 			ctxRef.current = context;
+			ctxCanvasRef.current = canvas;
 		}
 
 		// Sync canvas size with devicePixelRatio and store DPR
-		dprRef.current = syncCanvasSize(canvas, width, height);
+		dprRef.current = syncCanvasSize(canvas, width, height, bleed);
 
 		// Invalidate cache on resize since canvas dimensions changed
 		baseWaveformCache.current = null;
+		// Resizing blanks the canvas. The effects below redraw it.
+	}, [width, height, bleed, isCustom]);
 
-		// Redraw after canvas resize to prevent blank canvas
-		// drawWaveform will handle building the cache via fallback if needed
-		if (peaks && !isPlaying) {
-			drawWaveform(peaks, currentTime);
+	/** Map drawing calls to logical pixels, with 0,0 at the waveform's corner. */
+	function applyTransform(ctx: CanvasRenderingContext2D) {
+		const dpr = dprRef.current;
+		ctx.setTransform(dpr, 0, 0, dpr, bleed * dpr, bleed * dpr);
+	}
+
+	function clearCanvas(
+		ctx: CanvasRenderingContext2D,
+		canvas: HTMLCanvasElement
+	) {
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		applyTransform(ctx);
+	}
+
+	/** Dispatch a readiness event the first time the waveform has been drawn. */
+	function signalReady() {
+		if (readyDispatchedRef.current) {
+			return;
 		}
-	}, [width, height]);
+		readyDispatchedRef.current = true;
+		try {
+			(window as any).__waveformReady = true;
+			window.dispatchEvent(new Event('waveform-ready'));
+		} catch (err) {
+			// Silence any environment errors (e.g., non-window global)
+			console.warn('Could not dispatch waveform-ready event', err);
+		}
+	}
+
+	/**
+	 * Draw one frame.
+	 * @returns Whether another frame is wanted even if nothing changes, which
+	 * only a custom `renderWaveform` can ask for.
+	 */
+	function draw(peaksArr: Float32Array, time: number): boolean {
+		if (!renderWaveform) {
+			drawWaveform(peaksArr, time);
+
+			return false;
+		}
+		const canvas = canvasRef.current;
+		const ctx = ctxRef.current;
+		if (!canvas || !ctx) {
+			return false;
+		}
+
+		clearCanvas(ctx, canvas);
+		ctx.save();
+		const again = renderWaveform({
+			ctx,
+			width,
+			height,
+			bleed,
+			pixelRatio: dprRef.current,
+			peaks: peaksArr,
+			canonicalPeaks: getCanonicalPeaks?.() ?? peaksArr,
+			barWidth,
+			gap,
+			currentTime: time,
+			duration: durationRef.current,
+			isPlaying,
+			markers,
+			hoveredMarkerIndex: hoveredMarkerIndexRef.current,
+			drawMarkers: () => drawAllMarkers(ctx),
+		});
+		ctx.restore();
+		signalReady();
+
+		return again === true;
+	}
+
+	function drawAllMarkers(ctx: CanvasRenderingContext2D) {
+		if (markers.length > 0) {
+			drawMarkers(
+				ctx,
+				markers,
+				durationRef.current,
+				width,
+				height,
+				hoveredMarkerIndexRef.current
+			);
+		}
+	}
 
 	/**
 	 * Draw waveform with progress overlay.
@@ -140,7 +243,6 @@ export function useWaveformCanvas({
 		const dur = durationRef.current;
 		const playedRatio = dur > 0 ? time / dur : 0;
 		const playedWidth = Math.max(0, Math.min(1, playedRatio)) * width;
-		const dpr = dprRef.current;
 		const barCount = peaksArr.length;
 		const effectiveBarWidth = Math.min(barWidth, width);
 		const barStep =
@@ -153,14 +255,11 @@ export function useWaveformCanvas({
 			ctx.putImageData(baseWaveformCache.current, 0, 0);
 
 			// Re-apply DPR transform for logical pixel drawing
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			applyTransform(ctx);
 		} else {
 			// Build and cache base waveform if cache doesn't exist
 			// This ensures cache is built on first render or after invalidation
-			ctx.setTransform(1, 0, 0, 1, 0, 0);
-			ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			clearCanvas(ctx, canvas);
 
 			if (backgroundColor && backgroundColor !== 'transparent') {
 				ctx.fillStyle = backgroundColor;
@@ -184,19 +283,8 @@ export function useWaveformCanvas({
 				canvas.width,
 				canvas.height
 			);
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-			// Dispatch a readiness event once the waveform has been drawn and cached
-			if (!readyDispatchedRef.current) {
-				readyDispatchedRef.current = true;
-				try {
-					(window as any).__waveformReady = true;
-					window.dispatchEvent(new Event('waveform-ready'));
-				} catch (err) {
-					// Silence any environment errors (e.g., non-window global)
-					console.warn('Could not dispatch waveform-ready event', err);
-				}
-			}
+			applyTransform(ctx);
+			signalReady();
 		}
 
 		// Draw progress overlay (using logical coordinates)
@@ -221,9 +309,7 @@ export function useWaveformCanvas({
 		ctx.fillRect(px - 1, 0, 2, height);
 
 		// Draw markers (using logical coordinates)
-		if (markers && markers.length > 0) {
-			drawMarkers(ctx, markers, dur, width, height, hoveredMarkerIndexRef.current);
-		}
+		drawAllMarkers(ctx);
 	}
 
 	/**
@@ -309,14 +395,17 @@ export function useWaveformCanvas({
 	}, [peaks, barWidth, gap, barColor, backgroundColor]);
 
 	// Smooth progress updates while playing using requestAnimationFrame.
-	// currentTime is intentionally excluded — the loop reads the live position (or
-	// currentTimeRef.current) itself, so it is always up to date without
-	// restarting on every timeupdate.
+	// The loop reads the live position and the latest draw function itself, so it
+	// is always up to date without restarting whenever a prop changes.
 	useEffect(() => {
+		if (!isPlaying || !peaks) {
+			return;
+		}
+
 		function loop() {
 			const currentPeaks = peaksRef.current;
 			if (currentPeaks) {
-				drawWaveform(
+				drawRef.current(
 					currentPeaks,
 					getPlaybackTimeRef.current?.() ?? currentTimeRef.current
 				);
@@ -324,50 +413,52 @@ export function useWaveformCanvas({
 			}
 		}
 
-		if (isPlaying && peaks) {
-			// Start animation loop - drawWaveform will build cache on first frame if needed
-			rafRef.current = window.requestAnimationFrame(loop);
-		} else {
-			if (rafRef.current) {
-				window.cancelAnimationFrame(rafRef.current);
-				rafRef.current = null;
-			}
-		}
+		// The first frame builds the cache if needed
+		rafRef.current = window.requestAnimationFrame(loop);
 
-		return () => {
-			if (rafRef.current) {
-				window.cancelAnimationFrame(rafRef.current);
-				rafRef.current = null;
-			}
-		};
-	}, [
-		isPlaying,
-		peaks,
-		progressColor,
-		playheadColor,
-		markerColor,
-		markerLabelColor,
-		markers,
-	]);
+		return cancelFrame;
+	}, [isPlaying, peaks]);
 
-	// When paused, redraw on seek or whenever any visual prop changes.
-	// Mirrors the deps the original combined effect used for the non-playing branch,
-	// restoring immediate canvas updates when e.g. progressColor or markers change.
+	// When paused, redraw on seek or whenever anything visible changes, and keep
+	// going for as long as a custom renderWaveform asks for more frames.
 	useEffect(() => {
-		if (!isPlaying && peaks) {
-			drawWaveform(peaks, currentTime);
+		if (isPlaying || !peaks) {
+			return;
 		}
+
+		function settle() {
+			const again = drawRef.current(peaks!, currentTimeRef.current);
+			rafRef.current = again ? window.requestAnimationFrame(settle) : null;
+		}
+
+		settle();
+
+		return cancelFrame;
 	}, [
+		width,
+		height,
+		bleed,
 		currentTime,
+		duration,
 		isPlaying,
 		peaks,
+		barColor,
 		progressColor,
+		backgroundColor,
 		playheadColor,
 		markerColor,
 		markerLabelColor,
 		markers,
 		hoveredMarkerIndex,
+		renderWaveform,
 	]);
+
+	function cancelFrame() {
+		if (rafRef.current !== null) {
+			window.cancelAnimationFrame(rafRef.current);
+			rafRef.current = null;
+		}
+	}
 
 	return {
 		canvasRef,

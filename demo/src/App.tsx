@@ -8,6 +8,7 @@ import ResponsiveTab from './tabs/ResponsiveTab';
 import AdvancedTab from './tabs/AdvancedTab';
 import CustomButtonsTab from './tabs/CustomButtonsTab';
 import LoudnessTab from './tabs/LoudnessTab';
+import CustomDrawingTab from './tabs/CustomDrawingTab';
 
 type TabId =
 	| 'basic'
@@ -18,7 +19,8 @@ type TabId =
 	| 'responsive'
 	| 'advanced'
 	| 'custombuttons'
-	| 'loudness';
+	| 'loudness'
+	| 'customdrawing';
 
 const TABS: { id: TabId; label: string }[] = [
 	{ id: 'basic', label: 'Basic' },
@@ -30,6 +32,7 @@ const TABS: { id: TabId; label: string }[] = [
 	{ id: 'advanced', label: 'Advanced' },
 	{ id: 'custombuttons', label: 'Custom Buttons' },
 	{ id: 'loudness', label: 'Loudness' },
+	{ id: 'customdrawing', label: 'Custom Drawing' },
 ];
 
 function getInitialTab(): TabId {
@@ -98,6 +101,7 @@ export default function App() {
 				{activeTab === 'advanced' && <AdvancedTab />}
 				{activeTab === 'custombuttons' && <CustomButtonsTab />}
 				{activeTab === 'loudness' && <LoudnessTab />}
+				{activeTab === 'customdrawing' && <CustomDrawingTab />}
 			</main>
 		</div>
 	);

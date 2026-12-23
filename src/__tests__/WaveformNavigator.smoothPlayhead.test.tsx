@@ -3,7 +3,10 @@ import { render, act, waitFor } from '@testing-library/react';
 import { vi, describe, beforeEach, afterEach, expect, it } from 'vitest';
 
 import WaveformNavigator from '../WaveformNavigator';
-import type { WaveformNavigatorProps } from '../WaveformNavigator';
+import type {
+	WaveformNavigatorHandle,
+	WaveformNavigatorProps,
+} from '../WaveformNavigator';
 
 const WIDTH = 600;
 const DURATION = 60;
@@ -26,9 +29,8 @@ function drawnTime() {
 }
 
 async function renderPlaying(props: Partial<WaveformNavigatorProps> = {}) {
-	const audioRef = React.createRef() as React.MutableRefObject<
-		HTMLAudioElement | null
-	>;
+	const audioRef =
+		React.createRef() as React.MutableRefObject<HTMLAudioElement | null>;
 	const view = render(
 		<WaveformNavigator
 			audio="/test.mp3"
@@ -127,6 +129,18 @@ describe('WaveformNavigator playhead during playback', () => {
 		clock.time = 42;
 		runFrame();
 		expect(drawnTime()).toBeCloseTo(10, 5);
+	});
+
+	it('holds the position picked before the media was loaded', async () => {
+		// Some browsers report 0 until there is media to seek in
+		clock.readyState = 0;
+		const handle = React.createRef<WaveformNavigatorHandle>();
+		await renderPlaying({ ref: handle } as Partial<WaveformNavigatorProps>);
+		act(() => handle.current!.seek(30));
+		clock.time = 0;
+
+		runFrame();
+		expect(drawnTime()).toBeCloseTo(30, 5);
 	});
 
 	it('does not jump to the start when a background tab loses its media', async () => {

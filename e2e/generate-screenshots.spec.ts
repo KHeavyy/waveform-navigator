@@ -28,6 +28,24 @@ async function waitForWaveform(page: import('@playwright/test').Page) {
 }
 
 test.describe('Generate README Screenshots', () => {
+	test('screenshot: custom drawing with a marker tooltip', async ({ page }) => {
+		await page.goto('/?tab=customdrawing');
+		await waitForWaveform(page);
+		await page.waitForTimeout(500);
+
+		// Seek to ~45%, then hover the note at 64%
+		const box = await page.locator('.waveform-hit-area').boundingBox();
+		if (box) {
+			await page.mouse.click(box.x + box.width * 0.45, box.y + 20);
+			await page.mouse.move(box.x + box.width * 0.64, box.y + box.height / 2);
+		}
+		await expect(page.locator('.marker-tooltip')).toBeVisible();
+
+		await page.locator('.custom-drawing').screenshot({
+			path: path.join(SCREENSHOTS_DIR, 'custom-drawing.png'),
+		});
+	});
+
 	test('screenshot: default theme with playhead', async ({ page }) => {
 		// Basic tab — default colours, no custom styles needed
 		await page.goto('/?tab=basic');

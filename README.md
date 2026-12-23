@@ -26,6 +26,12 @@ The default blue theme with playhead (red line) showing current position and pro
 
 Demonstrates every customizable color property with playhead and progress: waveform colors (bar, progress, playhead), button colors (play, rewind, forward), icon colors, and volume slider fill color.
 
+### Custom Drawing
+
+<img src="screenshots/custom-drawing.png" alt="Waveform drawn as glowing rounded bars on a dark background, with colored note markers and a tooltip connected to one of them by a line" width="800"/>
+
+Drawn by your own function with [`renderWaveform`](#custom-drawing-1), with a glow in the `bleed` and your own component as the marker tooltip.
+
 ### Minimal UI
 
 <img src="screenshots/minimal-ui.png" alt="Waveform navigator showing only the waveform visualization without playback controls" width="800"/>
@@ -185,6 +191,12 @@ The `styles` prop accepts an object with the following optional properties:
 - `markerColor` (string, default: '#10b981'): Color of marker lines and background for default marker labels.
 - `markerLabelColor` (string, default: '#ffffff'): Text color for default marker labels.
 
+**Hover Line and Time Label:**
+
+- `hoverLineColor` (string, default: 'rgba(0, 0, 0, 0.45)'): The line that follows the pointer. Takes any CSS background, so a gradient works too.
+- `hoverLabelColor` (string, default: '#fff'): Text color of the time label above the hover line.
+- `hoverLabelBackgroundColor` (string, default: 'rgba(17, 24, 39, 0.95)'): Background of the time label. Takes any CSS background.
+
 **Control Button Colors:**
 
 - `playButtonColor` (string, default: '#111827'): Background color of the play/pause button.
@@ -219,6 +231,31 @@ The `styles` prop accepts an object with the following optional properties:
 />
 ```
 
+##### CSS Variables
+
+A few details can also be set from your stylesheet, on the component or on anything around it. This is handy for theming every player on a page at once:
+
+| Variable                            | Default                             | What it sets                                                      |
+| ----------------------------------- | ----------------------------------- | ----------------------------------------------------------------- |
+| `--waveform-hover-line-color`       | `rgba(0, 0, 0, 0.45)`               | Hover line, same as `styles.hoverLineColor`                       |
+| `--waveform-hover-line-width`       | `2px`                               | Width of the hover line                                           |
+| `--waveform-hover-label-color`      | `#fff`                              | Time label text, same as `styles.hoverLabelColor`                 |
+| `--waveform-hover-label-background` | `rgba(17, 24, 39, 0.95)`            | Time label background, same as `styles.hoverLabelBackgroundColor` |
+| `--waveform-hover-label-border`     | `none`                              | Border of the time label                                          |
+| `--waveform-hover-label-padding`    | `6px 8px`                           | Padding of the time label                                         |
+| `--waveform-hover-label-radius`     | `6px`                               | Corner radius of the time label                                   |
+| `--waveform-marker-tooltip-gap`     | `8px`                               | Space between a marker tooltip and the waveform                   |
+| `--waveform-shadow`                 | `0 6px 18px rgba(16, 24, 40, 0.06)` | Shadow around the waveform; `none` removes it                     |
+
+```css
+.dark .waveform-navigator {
+  --waveform-hover-line-color: rgba(255, 255, 255, 0.6);
+  --waveform-shadow: none;
+}
+```
+
+Where both are given, `styles` wins.
+
 **Note:** The volume icon is clickable and will toggle mute/unmute. When unmuted, it automatically restores the previous volume level.
 
 #### Markers
@@ -226,8 +263,9 @@ The `styles` prop accepts an object with the following optional properties:
 The component supports displaying markers at specific time positions on the waveform. Markers can be used to indicate important moments, chapters, or annotations in the audio.
 
 - **`markers`** (Marker[] | undefined): Array of marker objects to display on the waveform. Each marker specifies a time position and optionally custom rendering.
-- **`onMarkerClick`** ((marker, index, event) => void | undefined): Fires when a marker's hit region is clicked or tapped. Supplying this (or `onMarkerHover`) enables marker hit-testing; when a click hits a marker, the default click-to-seek is suppressed so your handler decides what happens.
+- **`onMarkerClick`** ((marker, index, event) => void | undefined): Fires when a marker's hit region is clicked or tapped. Supplying this, `onMarkerHover` or `renderMarkerTooltip` enables marker hit-testing; when a click hits a marker, the default click-to-seek is suppressed so your handler decides what happens.
 - **`onMarkerHover`** ((marker | null, index | null) => void | undefined): Fires when the hovered marker changes — with `(marker, index)` on enter/change and `(null, null)` when the pointer leaves all markers.
+- **`renderMarkerTooltip`** ((marker, index) => ReactNode | undefined): Renders a tooltip for the hovered marker, which the component places above the waveform. Supplying it also enables marker hit-testing. See [Marker Tooltips](#marker-tooltips).
 - **`markerHitRadius`** (number, default: `2`): Extra padding in CSS pixels around the default M1/M2/… label badge hit region. The stem below the label is not part of the default hit target.
 
 **Marker Interface:**
@@ -355,7 +393,45 @@ const comments = [
 />
 ```
 
-When neither `onMarkerClick` nor `onMarkerHover` is supplied, markers remain purely decorative and clicking anywhere on the waveform always seeks — the same behavior as before these props existed.
+When none of `onMarkerClick`, `onMarkerHover` and `renderMarkerTooltip` is supplied, markers remain purely decorative and clicking anywhere on the waveform always seeks — the same behavior as before these props existed.
+
+<a id="marker-tooltips"></a>
+**Marker Tooltips:**
+
+`renderMarkerTooltip` shows any component you like over the marker being hovered:
+
+```tsx
+<WaveformNavigator
+  audio="/audio.mp3"
+  markers={comments.map((c) => ({ time: c.time, id: c.id }))}
+  renderMarkerTooltip={(marker) => <CommentCard id={marker.id} />}
+/>
+```
+
+- It sits above the waveform, centered on the marker, and is kept within the waveform's left and right ends.
+- The hover line and time label are hidden while it shows. Return `null` for a marker without a tooltip.
+- It is a label: it does not take the pointer, so it is no place for buttons or links.
+- `--waveform-marker-tooltip-gap` sets the space between it and the waveform.
+- To point at the marker with an arrow or a line, position it with `left: var(--waveform-marker-tooltip-anchor)` inside your tooltip. That is where the marker is, also when the tooltip is held at an edge:
+
+```tsx
+const CommentCard = ({ id }) => (
+  <div className="card">
+    {comments[id].text}
+    <div
+      style={{
+        position: 'absolute',
+        top: '100%',
+        left: 'var(--waveform-marker-tooltip-anchor)',
+        width: 2,
+        height: 8, // the default gap
+        marginLeft: -1,
+        background: 'currentColor',
+      }}
+    />
+  </div>
+);
+```
 
 **Notes:**
 
@@ -366,6 +442,67 @@ When neither `onMarkerClick` nor `onMarkerHover` is supplied, markers remain pur
 - The default hit region for a marker is the M1/M2/… label badge (plus `markerHitRadius` padding), not the full-height stem — so clicks on the waveform near markers can still seek. Override the region per-marker with `hitTest`.
 - When multiple markers' hit regions overlap, the nearest one to the pointer wins; ties resolve to the lowest array index.
 - On touch devices, tapping a marker fires `onMarkerClick` without seeking; dragging away from the initial touch point falls back to the normal scrub-seek behavior.
+
+#### Custom Drawing
+
+- **`renderWaveform`** ((props: `RenderWaveformProps`) => boolean | void): Draws the waveform in place of the built-in bars, playhead and markers. The component keeps doing everything else: audio, seeking, marker hit-testing, keyboard, resizing and HiDPI.
+- **`bleed`** (number, default: 0): Extra room to draw in around the waveform, in pixels on every side, so a glow or an oversized marker is not cut off at the edges. It takes up no space in the layout and does not react to the pointer. Works with and without `renderWaveform`.
+
+```tsx
+import type { RenderWaveformProps } from 'waveform-navigator';
+
+function drawRoundedBars({
+  ctx,
+  width,
+  height,
+  peaks,
+  barWidth,
+  currentTime,
+  duration,
+  drawMarkers,
+}: RenderWaveformProps) {
+  const step = (width - barWidth) / (peaks.length - 1);
+  peaks.forEach((peak, i) => {
+    const played = i * step < (currentTime / duration) * width;
+    const h = Math.max(barWidth, peak * height);
+    ctx.fillStyle = played ? '#a78bfa' : '#4c5b8f';
+    ctx.beginPath();
+    ctx.roundRect(i * step, (height - h) / 2, barWidth, h, barWidth / 2);
+    ctx.fill();
+  });
+  drawMarkers(); // keep the usual markers, or leave this out and draw your own
+}
+
+<WaveformNavigator audio="/audio.mp3" renderWaveform={drawRoundedBars} />
+```
+
+**RenderWaveformProps:**
+
+```tsx
+interface RenderWaveformProps {
+  ctx: CanvasRenderingContext2D; // Cleared, scaled for HiDPI, with 0,0 at the waveform's top left
+  width: number; // Size of the waveform in CSS pixels, without the bleed
+  height: number;
+  bleed: number; // You can draw from -bleed to width + bleed, and the same vertically
+  pixelRatio: number; // Device pixels per CSS pixel, for sizing offscreen canvases
+  peaks: Float32Array; // 0 to 1, one for each bar that fits at barWidth and gap
+  canonicalPeaks: Float32Array; // The same at full resolution, to draw at a level of detail of your own
+  barWidth: number;
+  gap: number;
+  currentTime: number; // Fresh on every frame during playback
+  duration: number; // 0 while not known yet
+  isPlaying: boolean;
+  markers: Marker[]; // Place each at (marker.time / duration) * width
+  hoveredMarkerIndex: number | null;
+  drawMarkers: () => void; // Draws the markers as the component would
+}
+```
+
+- It is called for every frame during playback, and otherwise when something it is given changes.
+- Return `true` to be called again on the next frame anyway, for example until an animation has played out after a pause.
+- Keep the function's identity stable, by defining it outside the component or with `useCallback`. A new function while paused is taken as a change, and redraws.
+- Shadows and blurs are slow. Draw them once to an offscreen canvas and copy that on each frame; `peaks` and `canonicalPeaks` are replaced rather than changed in place, so they work as cache keys. The demo's [Custom Drawing tab](https://github.com/KHeavyy/waveform-navigator/blob/main/demo/src/tabs/CustomDrawingTab.tsx) does this.
+- `styles.barColor`, `progressColor`, `playheadColor` and `backgroundColor` are not used, as nothing built in is drawn. The marker colors still apply to `drawMarkers`.
 
 #### Controlled Props
 
@@ -1204,6 +1341,7 @@ The demo app imports the library from the parent directory, allowing you to test
 - For remote audio URLs, ensure CORS is enabled to allow waveform decoding.
 - In controlled mode, the component will sync the audio element's currentTime when `controlledCurrentTime` changes (with a threshold of 0.01 seconds to avoid feedback loops).
 - The `onCurrentTimeChange` callback is only fired in uncontrolled mode (when `controlledCurrentTime` is undefined).
+- **The playhead is drawn from the audio's live position on every frame**, while `onTimeUpdate` and `onCurrentTimeChange` keep the pace of the browser's `timeupdate` event (about four times a second). In controlled mode the playhead is wherever `controlledCurrentTime` puts it, so it moves as smoothly as you update that.
 - **Canvas is HiDPI-aware.** The component automatically renders sharp waveforms on Retina displays and high-DPI devices (devicePixelRatio > 1). No extra work required from the consumer.
 - **Responsive by default.** The component uses `ResizeObserver` to automatically adjust to container width changes. When the container is resized, the waveform recomputes peaks from the cached audio buffer without re-fetching the audio file.
 - **Fallback for older browsers.** If `ResizeObserver` is not available (older browsers), a console warning is logged and the component falls back to using the fixed `width` prop.
