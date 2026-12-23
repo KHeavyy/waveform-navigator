@@ -451,6 +451,7 @@ const WaveformNavigator = React.forwardRef<
 		seek,
 		seekTo,
 		displayTime,
+		getPlaybackTime,
 	} = useAudioPlayer({
 		audio,
 		audioBlobUrl: audioBlobUrl ?? undefined,
@@ -515,6 +516,7 @@ const WaveformNavigator = React.forwardRef<
 		hoveredMarkerIndex,
 		peaks,
 		currentTime: displayTime,
+		getPlaybackTime,
 		duration,
 		isPlaying,
 	});

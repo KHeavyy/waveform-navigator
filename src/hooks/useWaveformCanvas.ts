@@ -24,6 +24,12 @@ interface UseWaveformCanvasProps {
 	hoveredMarkerIndex?: number | null;
 	peaks: Float32Array | null;
 	currentTime: number;
+	/**
+	 * Reads the live playback position, once per animation frame while playing.
+	 * Without it the playhead follows `currentTime`, which only changes as often
+	 * as the component re-renders.
+	 */
+	getPlaybackTime?: () => number;
 	duration: number;
 	isPlaying: boolean;
 }
@@ -50,6 +56,7 @@ export function useWaveformCanvas({
 	hoveredMarkerIndex = null,
 	peaks,
 	currentTime,
+	getPlaybackTime,
 	duration,
 	isPlaying,
 }: UseWaveformCanvasProps): UseWaveformCanvasReturn {
@@ -72,6 +79,7 @@ export function useWaveformCanvas({
 	const durationRef = useRef(duration);
 	const peaksRef = useRef(peaks);
 	const hoveredMarkerIndexRef = useRef(hoveredMarkerIndex);
+	const getPlaybackTimeRef = useRef(getPlaybackTime);
 
 	// Keep refs updated
 	useEffect(() => {
@@ -79,7 +87,8 @@ export function useWaveformCanvas({
 		durationRef.current = duration;
 		peaksRef.current = peaks;
 		hoveredMarkerIndexRef.current = hoveredMarkerIndex;
-	}, [currentTime, duration, peaks, hoveredMarkerIndex]);
+		getPlaybackTimeRef.current = getPlaybackTime;
+	}, [currentTime, duration, peaks, hoveredMarkerIndex, getPlaybackTime]);
 
 	// Initialize canvas with HiDPI support
 	useEffect(() => {
@@ -300,13 +309,17 @@ export function useWaveformCanvas({
 	}, [peaks, barWidth, gap, barColor, backgroundColor]);
 
 	// Smooth progress updates while playing using requestAnimationFrame.
-	// currentTime is intentionally excluded — the loop reads currentTimeRef.current
-	// directly so it always has the latest value without restarting on every timeupdate.
+	// currentTime is intentionally excluded — the loop reads the live position (or
+	// currentTimeRef.current) itself, so it is always up to date without
+	// restarting on every timeupdate.
 	useEffect(() => {
 		function loop() {
 			const currentPeaks = peaksRef.current;
 			if (currentPeaks) {
-				drawWaveform(currentPeaks, currentTimeRef.current);
+				drawWaveform(
+					currentPeaks,
+					getPlaybackTimeRef.current?.() ?? currentTimeRef.current
+				);
 				rafRef.current = window.requestAnimationFrame(loop);
 			}
 		}
