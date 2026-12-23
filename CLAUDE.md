@@ -13,7 +13,8 @@ underlying `<audio>` element for playback, seeking, markers, and volume.
 - Zero runtime dependencies. Keep it that way.
 - TypeScript strict mode, functional components + hooks only.
 - Published artifacts: `dist/index.mjs`, `dist/index.cjs`, `dist/index.d.ts`,
-  `dist/styles.css`, `dist/peaks.worker.js`. The `files` field ships `dist` and `src`.
+  `dist/styles.css`, `dist/peaks.worker.js`. The `files` field ships `dist` and
+  `src` (for the source maps) without its tests, whose audio fixtures are large.
 
 ## Commands
 

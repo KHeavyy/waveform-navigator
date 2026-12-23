@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+### Fixed
+
+- The published package no longer includes the tests and their audio files, which made
+  up most of it: it installs at under 1 MB instead of 8 MB.
+
 ## 0.7.0
 
 ### Added
