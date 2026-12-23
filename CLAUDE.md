@@ -210,6 +210,9 @@ are a courtesy summary. When guidance and README disagree, this file wins.
   - _CI_ — `ci.yml` installs them itself with
     `npx playwright install --with-deps chromium` before the integration and
     visual jobs. That step is meant to be there; leave it alone.
+    Those two jobs are pinned to `ubuntu-24.04`, because each Playwright release
+    only has browsers for the images it knows. Move the pin when you upgrade
+    `@playwright/test`, and check the visual baselines.
   - _A fresh local checkout_ — run `npx playwright install chromium` once.
 
 ## Code style
