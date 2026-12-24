@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1
+
+### Fixed
+
+- The published package no longer includes the tests and their audio files, which made
+  up most of it: it installs at under 1 MB instead of 8 MB.
+- Adding or removing markers while one is hovered no longer moves the hover, and its
+  tooltip, on to a different marker. This needs the markers to have an `id`.
+
 ## 0.7.0
 
 ### Added
