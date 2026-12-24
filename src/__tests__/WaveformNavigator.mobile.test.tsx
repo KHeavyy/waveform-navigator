@@ -196,6 +196,95 @@ describe('WaveformNavigator – mobile features', () => {
 		});
 	});
 
+	// ── the imitation mouse events after a tap ─────────────────────────────
+
+	describe('after a tap', () => {
+		/** What a browser sends for a tap: touch events, then imitation mouse ones. */
+		function tap(canvas: HTMLElement, clientX: number) {
+			const at = { clientX, clientY: 10 };
+			fireEvent.pointerDown(canvas, { ...at, pointerType: 'touch', buttons: 1 });
+			fireEvent.touchStart(canvas, { touches: [at] });
+			fireEvent.pointerUp(canvas, { ...at, pointerType: 'touch', buttons: 0 });
+			fireEvent.touchEnd(canvas, { touches: [] });
+			fireEvent.mouseMove(canvas, at);
+			fireEvent.mouseDown(canvas, at);
+			fireEvent.mouseUp(canvas, at);
+			fireEvent.click(canvas, at);
+		}
+
+		function setup() {
+			const onSeek = vi.fn();
+			const onMarkerClick = vi.fn();
+			const onMarkerHover = vi.fn();
+			const { container } = render(
+				<WaveformNavigator
+					audio="/test.mp3"
+					responsive={false}
+					precomputedPeaks={[0.2, 0.8, 0.4]}
+					initialDuration={120}
+					controlledCurrentTime={0}
+					onCurrentTimeChange={onSeek}
+					markers={[{ time: 60, id: 'm1', hitTest: ({ x }) => x > 150 }]}
+					onMarkerClick={onMarkerClick}
+					onMarkerHover={onMarkerHover}
+				/>
+			);
+			const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+
+			return {
+				canvas,
+				onSeek,
+				onMarkerClick,
+				onMarkerHover,
+				hover: () => container.querySelector('.hover-line, .hover-tooltip'),
+			};
+		}
+
+		it('leaves no hover line behind, and seeks once', () => {
+			const { canvas, onSeek, hover } = setup();
+			tap(canvas, 50);
+			expect(hover()).toBeNull();
+			expect(onSeek).toHaveBeenCalledTimes(1);
+
+			tap(canvas, 80);
+			expect(hover()).toBeNull();
+			expect(onSeek).toHaveBeenCalledTimes(2);
+		});
+
+		it('clicks a marker once, and does not leave it hovered', () => {
+			const { canvas, onSeek, onMarkerClick, onMarkerHover, hover } = setup();
+			tap(canvas, 180);
+			expect(onMarkerClick).toHaveBeenCalledTimes(1);
+			expect(onMarkerHover).toHaveBeenLastCalledWith(null, null);
+			expect(onSeek).not.toHaveBeenCalled();
+			expect(hover()).toBeNull();
+		});
+
+		it('still follows a real mouse on a device that has both', () => {
+			const { canvas, onSeek, hover } = setup();
+			tap(canvas, 50);
+
+			const at = { clientX: 90, clientY: 10 };
+			fireEvent.pointerMove(canvas, { ...at, pointerType: 'mouse', buttons: 0 });
+			fireEvent.mouseMove(canvas, at);
+			expect(hover()).not.toBeNull();
+			fireEvent.click(canvas, at);
+			expect(onSeek).toHaveBeenCalledTimes(2);
+		});
+
+		it('is not taken for a mouse when the finger drags', () => {
+			const { canvas, hover } = setup();
+			const at = { clientX: 60, clientY: 10 };
+			fireEvent.touchStart(canvas, { touches: [{ clientX: 50, clientY: 10 }] });
+			fireEvent.pointerMove(canvas, { ...at, pointerType: 'touch', buttons: 1 });
+			fireEvent.touchMove(canvas, { touches: [at] });
+			expect(hover()).not.toBeNull();
+			fireEvent.touchEnd(canvas, { touches: [] });
+			fireEvent.mouseMove(canvas, at);
+			expect(hover()).toBeNull();
+		});
+	});
+
 	// ── timeColor style prop ───────────────────────────────────────────────
 
 	describe('timeColor style prop', () => {

@@ -496,6 +496,10 @@ const WaveformNavigator = React.forwardRef<
 		startX: number;
 		startY: number;
 	} | null>(null);
+	// Browsers follow a tap with imitation mouse events, for pages that know nothing
+	// of touch. The touch handlers have dealt with the tap by then, and no
+	// mouseleave ever comes to end the hover, so the mouse handlers skip them.
+	const wasTouchedRef = useRef(false);
 	const interactiveMarkers = Boolean(
 		onMarkerClick || onMarkerHover || renderMarkerTooltip
 	);
@@ -735,7 +739,20 @@ const WaveformNavigator = React.forwardRef<
 		onMarkerHover?.(index !== null ? markers[index] : null, index);
 	}
 
+	/** Moving without pressing: a real mouse or pen, as touch cannot hover. */
+	function onCanvasPointerMove(e: React.PointerEvent<HTMLElement>) {
+		if (e.buttons === 0) {
+			wasTouchedRef.current = false;
+		}
+	}
+
 	function onCanvasClick(e: React.MouseEvent<HTMLElement>) {
+		if (wasTouchedRef.current) {
+			// The last of a tap's imitation events
+			wasTouchedRef.current = false;
+			return;
+		}
+
 		const rect = getWaveformRect();
 		if (!rect || rect.width <= 0) {
 			return;
@@ -761,7 +778,7 @@ const WaveformNavigator = React.forwardRef<
 
 	function onCanvasMove(e: React.MouseEvent<HTMLElement>) {
 		const rect = getWaveformRect();
-		if (!rect) {
+		if (!rect || wasTouchedRef.current) {
 			return;
 		}
 		const x = e.clientX - rect.left;
@@ -785,6 +802,7 @@ const WaveformNavigator = React.forwardRef<
 	}
 
 	function onCanvasTouchStart(e: React.TouchEvent<HTMLElement>) {
+		wasTouchedRef.current = true;
 		const touch = e.touches[0];
 		if (!touch) {
 			return;
@@ -947,6 +965,7 @@ const WaveformNavigator = React.forwardRef<
 
 	const pointerHandlers = {
 		onClick: onCanvasClick,
+		onPointerMove: onCanvasPointerMove,
 		onMouseMove: onCanvasMove,
 		onMouseLeave: onCanvasLeave,
 		onTouchStart: onCanvasTouchStart,

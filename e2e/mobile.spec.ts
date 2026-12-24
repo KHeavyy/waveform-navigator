@@ -177,6 +177,11 @@ test.describe('Touch seeking on mobile', () => {
 
 		const timeAfter = await page.locator('.time').first().innerText();
 		expect(timeAfter).not.toBe(timeBefore);
+
+		// The browser follows a tap with imitation mouse events. They must not
+		// leave a hover line behind, as no mouse will ever move away again.
+		await page.waitForTimeout(500);
+		await expect(page.locator('.hover-line, .hover-tooltip')).toHaveCount(0);
 	});
 
 	test('scrubbing (touch drag) continuously updates the playback position', async ({
