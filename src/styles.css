@@ -250,8 +250,14 @@
 		var(--waveform-width) - var(--waveform-marker-x) - 100%
 	);
 	/* Where the marker is along the tooltip, wherever it had to be held. Usable as
-	   the `left` of an arrow or a line positioned inside the tooltip. */
-	--waveform-marker-tooltip-anchor: calc(-1 * var(--marker-tooltip-shift));
+	   the `left` of an arrow or a line positioned inside the tooltip. It is the
+	   shift the other way round, but written out: on a zoomed page, Safari applies
+	   the zoom twice to a percentage that is multiplied, as in calc(-1 * shift). */
+	--waveform-marker-tooltip-anchor: clamp(
+		100% - var(--waveform-width) + var(--waveform-marker-x),
+		50%,
+		var(--waveform-marker-x)
+	);
 	position: absolute;
 	z-index: 1;
 	bottom: 100%;
